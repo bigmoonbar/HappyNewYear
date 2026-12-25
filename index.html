@@ -45,14 +45,13 @@ canvas {
   font-size: clamp(12px, 3vw, 22px);
   letter-spacing: clamp(3px, 1vw, 8px);
   opacity: 0;
-  animation: show 2s ease forwards;
-  animation-delay: 5s;
+  transition: opacity 2s ease;
   text-shadow: 0 0 12px #ffae35;
   pointer-events: none;
 }
 
-@keyframes show {
-  to { opacity: 1; }
+.message.show {
+  opacity: 1;
 }
 </style>
 </head>
@@ -69,6 +68,8 @@ canvas {
 // =====================================
 
 const canvas = document.getElementById("canvas");
+
+const message = document.querySelector(".message");
 
 const ctx = canvas.getContext("2d", {
   alpha: false
@@ -216,6 +217,20 @@ function drawStars(time) {
 }
 
 // =====================================
+// 時間軸（秒）想調整節奏改這裡就好
+// =====================================
+
+const T = {
+  launch1: 1.0,   // 第一發升空（之前只顯示 2026）
+  boom1:   2.3,   // 在中央綻放，2026 同時散開
+  launch2: 4.3,   // 第二發升空
+  boom2:   5.6,   // 綻放
+  formed:  7.6    // 2027 組成完畢
+};
+
+const BURST_COUNT = 260;   // 大煙火額外的火花數量
+
+// =====================================
 // 文字轉粒子
 // =====================================
 
@@ -235,26 +250,17 @@ function getTextPoints(text) {
 
   g.fillText(text, 500, 200);
 
-  const data = g.getImageData(
-    0, 0, 1000, 400
-  ).data;
+  const data = g.getImageData(0, 0, 1000, 400).data;
 
   const points = [];
 
   for (let y = 0; y < 400; y += 5) {
-
     for (let x = 0; x < 1000; x += 5) {
-
-      const index = (y * 1000 + x) * 4;
-
-      if (data[index + 3] > 100) {
-
-        points.push({x, y});
-
+      if (data[(y * 1000 + x) * 4 + 3] > 100) {
+        // 以文字中心為原點
+        points.push({ x: x - 500, y: y - 200 });
       }
-
     }
-
   }
 
   return points;
@@ -265,76 +271,71 @@ function getTextPoints(text) {
 // 2026 / 2027 粒子初始化
 // =====================================
 
+let textScale = 1;
+let oldParticles = [];
+let newParticles = [];
+let bursts = [[], []];
+
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function pick(list) {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+// 粒子只建立一次，視窗改變大小時僅更新縮放比例
 function createTextPoints() {
 
-  const a = getTextPoints("2026");
-  const b = getTextPoints("2027");
+  textScale = Math.min(W * 1.1 / 1000, H * 0.45 / 400);
 
-  const scale = Math.min(
-    W * 1.1 / 1000,
-    H * 0.45 / 400
+  if (oldParticles.length) return;
+
+  function build(text) {
+
+    const points = shuffle(getTextPoints(text));
+
+    const list = [];
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+
+      const p = points[i % points.length];
+
+      list.push({
+        tx: p.x,
+        ty: p.y,
+        // 爆炸方向：大致由中心往外，帶一點亂度
+        angle: Math.atan2(p.y, p.x) + (Math.random() - 0.5) * 0.9,
+        speed: 0.25 + Math.random() * 0.85,
+        life: 1.0 + Math.random() * 1.4,
+        delay: Math.random() * 0.25,
+        size: Math.random() * 1.1 + 0.7,
+        phase: Math.random() * Math.PI * 2,
+        color: pick(GOLD),
+        alpha: Math.random() * 0.4 + 0.6
+      });
+
+    }
+
+    return list;
+
+  }
+
+  oldParticles = build("2026");
+  newParticles = build("2027");
+
+  bursts = [0, 1].map(() =>
+    Array.from({ length: BURST_COUNT }, () => ({
+      angle: Math.random() * Math.PI * 2,
+      speed: 0.3 + Math.sqrt(Math.random()) * 0.9,
+      life: 0.9 + Math.random() * 1.1,
+      color: Math.random() < 0.7 ? pick(GOLD) : pick(FIREWORK_COLORS)
+    }))
   );
-
-  function mapPoints(list) {
-
-    return list.map(p => ({
-
-      x: W / 2 + (p.x - 500) * scale,
-
-      y: H / 2 + (p.y - 200) * scale
-
-    }));
-
-  }
-
-  const oldPoints = mapPoints(a);
-  const newPoints = mapPoints(b);
-
-  particles = [];
-
-  for (let i = 0; i < PARTICLE_COUNT; i++) {
-
-    const old = oldPoints[
-      Math.floor(Math.random() * oldPoints.length)
-    ];
-
-    const next = newPoints[
-      Math.floor(Math.random() * newPoints.length)
-    ];
-
-    const angle = Math.random() * Math.PI * 2;
-
-    const distance = Math.max(W, H) * (
-      0.5 + Math.random() * 0.5
-    );
-
-    particles.push({
-
-      x: old.x,
-      y: old.y,
-
-      sx: old.x,
-      sy: old.y,
-
-      ex: next.x,
-      ey: next.y,
-
-      dx: old.x + Math.cos(angle) * distance,
-      dy: old.y + Math.sin(angle) * distance,
-
-      size: Math.random() * 1.1 + 0.7,
-
-      phase: Math.random() * Math.PI * 2,
-
-      color: GOLD[
-        Math.floor(Math.random() * GOLD.length)
-      ],
-
-      alpha: Math.random() * 0.4 + 0.6
-
-    });
-
-  }
 
 }
 
@@ -343,100 +344,213 @@ function createTextPoints() {
 // =====================================
 
 function ease(t) {
-
   return t * t * (3 - 2 * t);
+}
 
+function easeOut(t) {
+  return 1 - Math.pow(1 - t, 3);
 }
 
 function clamp(t) {
-
   return Math.max(0, Math.min(1, t));
+}
+
+// =====================================
+// 繪圖小工具
+// =====================================
+
+function dot(x, y, r, color, alpha) {
+  if (alpha <= 0) return;
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// 爆炸軌跡：初速快、受空氣阻力減慢，再受重力下墜
+function blast(x, y, angle, speed, t) {
+  const reach = Math.max(Math.min(W, H), 420) * speed;
+  const travel = reach * (1 - Math.exp(-2.4 * t)) * 0.65;
+  return {
+    x: x + Math.cos(angle) * travel,
+    y: y + Math.sin(angle) * travel + H * 0.035 * t * t
+  };
+}
+
+function twinkle(p, time) {
+  return p.alpha * (0.75 + Math.sin(time * 3 + p.phase) * 0.25);
+}
+
+// =====================================
+// 大煙火：升空
+// =====================================
+
+function drawBigRocket(elapsed, start, end) {
+
+  if (elapsed < start || elapsed >= end) return;
+
+  const u = (elapsed - start) / (end - start);
+
+  // 由地面升到畫面正中央，越高越慢
+  function posAt(v) {
+    return {
+      x: W / 2 + Math.sin(v * 22) * 2 * (1 - v),
+      y: H + 10 - (H / 2 + 10) * (1 - Math.pow(1 - v, 2))
+    };
+  }
+
+  // 尾焰
+  for (let i = 28; i >= 1; i--) {
+    const v = u - i * 0.009;
+    if (v < 0) continue;
+    const p = posAt(v);
+    dot(
+      p.x + (Math.random() - 0.5) * i * 0.35,
+      p.y,
+      2.6 * (1 - i / 30),
+      i < 10 ? "#fff1b0" : "#ffbd45",
+      0.9 * (1 - i / 29)
+    );
+  }
+
+  const head = posAt(u);
+  dot(head.x, head.y, 9, "#ffbd45", 0.25);
+  dot(head.x, head.y, 3.5, "#fff8dc", 1);
 
 }
 
 // =====================================
-// 文字粒子動畫：總共 5 秒
+// 大煙火：綻放火花與閃光
 // =====================================
 
-function drawTextParticles(time, elapsed) {
+function drawBurst(elapsed, start, list) {
 
-  particles.forEach(p => {
+  const t = elapsed - start;
 
-    let x, y, alpha = 1;
+  if (t < 0 || t > 2.2) return;
 
-    if (elapsed < 1.5) {
+  const cx = W / 2;
+  const cy = H / 2;
 
-      // 第一階段：顯示 2026
-      x = p.sx;
-      y = p.sy;
+  // 中心閃光
+  if (t < 0.35) {
+    const r = Math.min(W, H) * (0.1 + t);
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    glow.addColorStop(0, "rgba(255,240,190,0.9)");
+    glow.addColorStop(1, "rgba(255,180,60,0)");
+    ctx.globalAlpha = 1 - t / 0.35;
+    ctx.fillStyle = glow;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
 
-    } else if (elapsed < 2.5) {
+  ctx.lineWidth = 1.6;
 
-      // 第二階段：2026 向外飛散
-      const t = ease(
-        clamp((elapsed - 1.5) / 1)
-      );
+  list.forEach(s => {
 
-      x = p.sx + (p.dx - p.sx) * t;
+    if (t >= s.life) return;
 
-      y = p.sy + (p.dy - p.sy) * t;
+    const head = blast(cx, cy, s.angle, s.speed, t);
+    const tail = blast(cx, cy, s.angle, s.speed, Math.max(0, t - 0.07));
 
-      alpha = 1 - t;
+    ctx.globalAlpha = 1 - t / s.life;
+    ctx.strokeStyle = s.color;
+    ctx.beginPath();
+    ctx.moveTo(tail.x, tail.y);
+    ctx.lineTo(head.x, head.y);
+    ctx.stroke();
 
-    } else if (elapsed < 3.5) {
+  });
 
-      // 第三階段：完全空白 1 秒
-      return;
+}
 
-    } else if (elapsed < 5) {
+// =====================================
+// 2026：第一發綻放時同步散開、自然消失
+// =====================================
 
-      // 第四階段：粒子從四周飛入組成 2027
-      const t = ease(
-        clamp((elapsed - 3.5) / 1.5)
-      );
+function drawOldText(time, elapsed) {
 
-      x = p.dx + (p.ex - p.dx) * t;
+  const t = elapsed - T.boom1;
 
-      y = p.dy + (p.ey - p.dy) * t;
+  oldParticles.forEach(p => {
 
-      alpha = t;
+    let x = W / 2 + p.tx * textScale;
+    let y = H / 2 + p.ty * textScale;
+    let alpha = 1;
+    let size = p.size;
 
-    } else {
+    if (t >= 0) {
 
-      // 第五階段：完整顯示 2027
-      x = p.ex;
-      y = p.ey;
+      if (t >= p.life) return;
+
+      const pos = blast(x, y, p.angle, p.speed, t);
+      x = pos.x;
+      y = pos.y;
+
+      const k = t / p.life;
+      alpha = 1 - k * k;
+      size *= 1 - 0.5 * k;
+
+      // 熄滅前閃爍
+      if (k > 0.55 && Math.sin(t * 30 + p.phase) < 0) alpha *= 0.3;
 
     }
 
-    // 呼吸閃爍
-    const pulse = 1 + Math.sin(
-      time * 2 + p.phase
-    ) * 0.08;
-
-    const brightness = p.alpha * (
-      0.75 + Math.sin(
-        time * 3 + p.phase
-      ) * 0.25
-    );
-
-    ctx.globalAlpha = brightness * alpha;
-
-    ctx.fillStyle = p.color;
-
-    ctx.beginPath();
-
-    ctx.arc(
-      x,
-      y,
-      p.size * pulse,
-      0,
-      Math.PI * 2
-    );
-
-    ctx.fill();
+    dot(x, y, size, p.color, twinkle(p, time) * alpha);
 
   });
+
+}
+
+// =====================================
+// 2027：第二發的粒子從中心炸開後組成文字
+// =====================================
+
+function drawNewText(time, elapsed) {
+
+  if (elapsed < T.boom2) return;
+
+  const duration = T.formed - T.boom2;
+
+  newParticles.forEach(p => {
+
+    const u = clamp(
+      (elapsed - T.boom2 - p.delay * 0.5) / (duration - 0.125)
+    );
+
+    const e = easeOut(u);
+
+    // 途中向外鼓出，像煙火綻放後再收攏成字
+    const bulge =
+      Math.sin(Math.PI * u) * (1 - u) *
+      Math.min(W, H) * 0.45 * p.speed;
+
+    const x =
+      W / 2 + p.tx * textScale * e +
+      Math.cos(p.angle) * bulge;
+
+    const y =
+      H / 2 + p.ty * textScale * e +
+      Math.sin(p.angle) * bulge;
+
+    const pulse = 1 + Math.sin(time * 2 + p.phase) * 0.08;
+
+    dot(x, y, p.size * pulse, p.color, twinkle(p, time));
+
+  });
+
+}
+
+function drawShow(time, elapsed) {
+
+  drawOldText(time, elapsed);
+  drawNewText(time, elapsed);
+
+  drawBigRocket(elapsed, T.launch1, T.boom1);
+  drawBigRocket(elapsed, T.launch2, T.boom2);
+
+  drawBurst(elapsed, T.boom1, bursts[0]);
+  drawBurst(elapsed, T.boom2, bursts[1]);
 
   ctx.globalAlpha = 1;
 
@@ -521,7 +635,7 @@ class Rocket {
     this.y = H + 5;
 
     this.targetY = H * (
-      0.15 + Math.random() * 0.3
+      0.1 + Math.random() * 0.22
     );
 
     this.speed = 5.5 + Math.random() * 1.5;
@@ -722,11 +836,14 @@ function animate(timestamp) {
   // 星空
   drawStars(time);
 
-  // 煙火
-  updateFireworks(time, dt);
+  // 2027 完成後才開始背景小煙火
+  if (elapsed > T.formed) {
+    updateFireworks(time, dt);
+    message.classList.add("show");
+  }
 
   // 2026 → 2027
-  drawTextParticles(time, elapsed);
+  drawShow(time, elapsed);
 
 }
 
